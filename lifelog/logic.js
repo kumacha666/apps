@@ -1217,10 +1217,11 @@
   /* ------------------------------------------------------------------
    * 持ち物リスト（忘れ物を防ぐ、出発前のチェックリスト）
    *
-   * state.packing = { lists: [ { id, name, icon, items: [ { id, name, checked } ], checkedAt? } ] }
+   * state.packing = { lists: [ { id, name, icon, items: [ { id, name, checked, checkedAt? } ] } ] }
    *   ・lists はシーン別のリスト（毎日・仕事・ジム・旅行など）。items は持ち物。
-   *   ・checked はチェック済みか。checkedAt は最後にチェックを変えた時刻（ms）。
-   *     前の日のチェックが残ったまま「全部OK」に見えるのを防ぐため、画面で「前回のチェック」と知らせるのに使う。
+   *   ・checked はチェック済みか。checkedAt は、その項目を**チェックした時刻**（ms。チェック済みのときだけ持つ）。
+   *     前の日のチェックが残ったまま「全部OK」に見えるのを防ぐため、項目ごとに「いつの確認か」を持つ
+   *     （リスト全体で1つの時刻にすると、別の項目を操作しただけで、ほかの古いチェックまで新しく見えてしまう）。
    *   ・「今の形に足すだけ」のフィールド（state.packing が無い旧データはそのまま動く）。
    * ---------------------------------------------------------------- */
 
@@ -1348,13 +1349,35 @@
     return true;
   }
 
-  // チェックを付ける／外す。変えた時刻を checkedAt に残す。
+  // 端末のローカル日付 'YYYY-MM-DD'（ms から）。
+  function localDay(ms) {
+    const d = new Date(ms);
+    const pad = n => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  }
+
+  // 前の日までのチェックか。チェック済みで、チェックした日が今日より前（時刻が無い・壊れているときも、安全側で「古い」）。
+  function packingItemStale(item, todayStr) {
+    if (!item || !item.checked) return false;
+    if (!Number.isFinite(item.checkedAt)) return true;
+    return localDay(item.checkedAt) < todayStr;
+  }
+
+  // チェックを付ける／外す。付けた時刻を、その項目の checkedAt に残す（ほかの項目には触れない）。
+  // 前の日のチェックが残っている項目をタップしたときは、外さずに「今日確認した」に更新する
+  // （外してもう一度付ける、という2回の操作を要らなくする。外したいときは「リセット」）。
   function togglePackingItem(state, listId, itemId, now) {
     const list = findPackingList(state, listId);
     const item = list && list.items.find(i => i.id === itemId);
     if (!item) return false;
-    item.checked = !item.checked;
-    list.checkedAt = Number.isFinite(now) ? now : Date.now();
+    const t = Number.isFinite(now) ? now : Date.now();
+    if (item.checked && !packingItemStale(item, localDay(t))) {
+      item.checked = false;
+      delete item.checkedAt;
+    } else {
+      item.checked = true;
+      item.checkedAt = t;
+    }
     return true;
   }
 
@@ -1362,8 +1385,7 @@
   function resetPackingChecks(state, listId) {
     const list = findPackingList(state, listId);
     if (!list) return false;
-    list.items.forEach(i => { i.checked = false; });
-    delete list.checkedAt;
+    list.items.forEach(i => { i.checked = false; delete i.checkedAt; });
     return true;
   }
 
@@ -1376,17 +1398,21 @@
     return { total: items.length, checked, remaining, done: items.length > 0 && remaining.length === 0 };
   }
 
-  // 前の日までのチェックが残っているか。残っていれば、最後にチェックした日から今日まで何日かを返す（残っていなければ 0）。
+  // 前の日までのチェックが残っているか。残っていれば、いちばん古いチェックから今日まで何日か（残っていなければ 0）。
   // 昨日のチェックのまま「全部OK」に見えて、今日の忘れ物につながるのを防ぐための目印。
-  // todayStr は 'YYYY-MM-DD'（端末の日付）。checkedAt は ms。
+  // 項目ごとの checkedAt で判定する（1項目を操作しても、ほかの古いチェックは古いまま）。
+  // todayStr は 'YYYY-MM-DD'（端末の日付）。
   function packingStaleDays(list, todayStr) {
-    if (!list || !Number.isFinite(list.checkedAt)) return 0;
-    if (!Array.isArray(list.items) || !list.items.some(i => i.checked)) return 0;
-    const d = new Date(list.checkedAt);
-    const pad = n => String(n).padStart(2, '0');
-    const day = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-    if (day >= todayStr) return 0;
-    return Math.max(1, Math.round((new Date(todayStr + 'T00:00:00') - new Date(day + 'T00:00:00')) / 86400000));
+    const items = list && Array.isArray(list.items) ? list.items : [];
+    let days = 0;
+    items.forEach(i => {
+      if (!packingItemStale(i, todayStr)) return;
+      const d = Number.isFinite(i.checkedAt)
+        ? Math.max(1, Math.round((new Date(todayStr + 'T00:00:00') - new Date(localDay(i.checkedAt) + 'T00:00:00')) / 86400000))
+        : 1;
+      if (d > days) days = d;
+    });
+    return days;
   }
 
   // 読み込み時・取り込み時の修復。壊れた形を直し、直した件数を返す（直したときだけ保存し直す）。
@@ -1416,10 +1442,11 @@
         if (typeof it.id !== 'string' || !it.id || itemIds.has(it.id)) { it.id = newPackingId('i', itemIds, Date.now()); fixed++; }
         itemIds.add(it.id);
         if (typeof it.checked !== 'boolean') { it.checked = false; fixed++; }
+        if ('checkedAt' in it && (!it.checked || !Number.isFinite(it.checkedAt))) { delete it.checkedAt; fixed++; } // チェック済みのときだけ持つ（無い・壊れていれば、画面では古いチェック扱い）
         items.push(it);
       });
       if (items.length !== l.items.length || items.some((it, i) => it !== l.items[i])) l.items = items;
-      if ('checkedAt' in l && !Number.isFinite(l.checkedAt)) { delete l.checkedAt; fixed++; }
+      if ('checkedAt' in l) { delete l.checkedAt; fixed++; } // 以前の試作でリスト単位に持っていた時刻（今は項目ごと）
       lists.push(l);
     });
     state.packing.lists = lists;
@@ -1452,6 +1479,6 @@
     // 持ち物リスト
     PACKING_PRESETS, ensurePacking, findPackingList, addPackingList, renamePackingList, deletePackingList,
     addPackingItem, renamePackingItem, deletePackingItem, movePackingItem, togglePackingItem, resetPackingChecks,
-    packingProgress, packingStaleDays, repairPacking
+    packingProgress, packingItemStale, packingStaleDays, repairPacking
   };
 });

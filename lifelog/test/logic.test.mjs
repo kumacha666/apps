@@ -1874,21 +1874,37 @@ test('renamePackingList / renamePackingItem: 自分自身と同じ名前は通�
   assert.equal(logic.renamePackingItem(st, a, 'zzz', 'x').reason, 'missing');
 });
 
-test('togglePackingItem / resetPackingChecks: チェックと、時刻の記録・リセット', () => {
+test('togglePackingItem / resetPackingChecks: チェックと、項目ごとの時刻の記録・リセット', () => {
   const st = packState();
   const { id } = logic.addPackingList(st, '', 'daily', T0);
   const list = logic.findPackingList(st, id);
-  const first = list.items[0].id;
-  assert.equal(logic.togglePackingItem(st, id, first, T0 + 1000), true);
-  assert.equal(list.items[0].checked, true);
-  assert.equal(list.checkedAt, T0 + 1000);
-  assert.equal(logic.togglePackingItem(st, id, first, T0 + 2000), true);
-  assert.equal(list.items[0].checked, false);
+  const [a, b] = [list.items[0], list.items[1]];
+  assert.equal(logic.togglePackingItem(st, id, a.id, T0 + 1000), true);
+  assert.equal(a.checked, true);
+  assert.equal(a.checkedAt, T0 + 1000);
+  assert.equal('checkedAt' in b, false); // ほかの項目には触れない
+  assert.equal(logic.togglePackingItem(st, id, a.id, T0 + 2000), true); // 同じ日の2回目は外す
+  assert.equal(a.checked, false);
+  assert.equal('checkedAt' in a, false);
   assert.equal(logic.togglePackingItem(st, id, 'nope', T0), false);
-  logic.togglePackingItem(st, id, first, T0);
+  logic.togglePackingItem(st, id, a.id, T0);
+  logic.togglePackingItem(st, id, b.id, T0);
   assert.equal(logic.resetPackingChecks(st, id), true);
-  assert.ok(list.items.every(i => !i.checked));
-  assert.equal('checkedAt' in list, false);
+  assert.ok(list.items.every(i => !i.checked && !('checkedAt' in i)));
+});
+
+test('togglePackingItem: 前の日のチェックの項目をタップすると、外さずに今日の確認へ更新する', () => {
+  const st = packState();
+  const { id } = logic.addPackingList(st, '', 'daily', T0);
+  const a = logic.findPackingList(st, id).items[0];
+  logic.togglePackingItem(st, id, a.id, T0 - DAY); // 昨日チェック
+  assert.equal(logic.packingItemStale(a, '2026-12-17'), true);
+  logic.togglePackingItem(st, id, a.id, T0); // 今日タップ
+  assert.equal(a.checked, true); // 外れない
+  assert.equal(a.checkedAt, T0);
+  assert.equal(logic.packingItemStale(a, '2026-12-17'), false);
+  logic.togglePackingItem(st, id, a.id, T0 + 1000); // もう一度タップで外れる
+  assert.equal(a.checked, false);
 });
 
 test('packingProgress: 残りの名前（リスト順）・全部済み。空のリストは done にしない', () => {
@@ -1900,15 +1916,31 @@ test('packingProgress: 残りの名前（リスト順）・全部済み。空の
   assert.equal(logic.packingProgress(null).total, 0);
 });
 
-test('packingStaleDays: 前の日のチェックが残っていれば日数、今日のチェック・チェック無しは0', () => {
-  const mk = (checkedAt, checked) => ({ checkedAt, items: [{ id: 'a', name: '鍵', checked }] });
-  assert.equal(logic.packingStaleDays(mk(T0, true), '2026-12-17'), 0); // 今日のチェック
-  assert.equal(logic.packingStaleDays(mk(T0 - DAY, true), '2026-12-17'), 1);
-  assert.equal(logic.packingStaleDays(mk(T0 - 3 * DAY, true), '2026-12-17'), 3);
+test('packingStaleDays: 前の日のチェックが残っていれば日数（いちばん古い）、今日のチェック・チェック無しは0', () => {
+  const mk = (checkedAt, checked = true) => ({ items: [{ id: 'a', name: '鍵', checked, ...(checkedAt == null ? {} : { checkedAt }) }] });
+  assert.equal(logic.packingStaleDays(mk(T0), '2026-12-17'), 0); // 今日のチェック
+  assert.equal(logic.packingStaleDays(mk(T0 - DAY), '2026-12-17'), 1);
+  assert.equal(logic.packingStaleDays(mk(T0 - 3 * DAY), '2026-12-17'), 3);
   assert.equal(logic.packingStaleDays(mk(T0 - DAY, false), '2026-12-17'), 0); // 外してあれば残っていない
-  assert.equal(logic.packingStaleDays({ items: [{ id: 'a', name: '鍵', checked: true }] }, '2026-12-17'), 0); // 時刻が無い
-  assert.equal(logic.packingStaleDays(mk(new Date(2026, 11, 16, 23, 59).getTime(), true), '2026-12-17'), 1); // 日付の境目（昨日の23:59）
-  assert.equal(logic.packingStaleDays(mk(new Date(2026, 11, 17, 0, 0).getTime(), true), '2026-12-17'), 0);
+  assert.equal(logic.packingStaleDays(mk(null), '2026-12-17'), 1); // 時刻が無いチェックは、安全側で古い扱い
+  assert.equal(logic.packingStaleDays(mk(new Date(2026, 11, 16, 23, 59).getTime()), '2026-12-17'), 1); // 日付の境目（昨日の23:59）
+  assert.equal(logic.packingStaleDays(mk(new Date(2026, 11, 17, 0, 0).getTime()), '2026-12-17'), 0);
+});
+
+test('前日に鍵だけチェック→今日は財布だけチェックしても、鍵の古いチェックの警告は消えない（レビュー指摘の再現）', () => {
+  const st = packState();
+  const { id } = logic.addPackingList(st, '確認', null, T0);
+  const key = logic.addPackingItem(st, id, '鍵', T0).id;
+  const wallet = logic.addPackingItem(st, id, '財布', T0 + 1).id;
+  logic.togglePackingItem(st, id, key, T0 - DAY); // 昨日、鍵だけ
+  const list = logic.findPackingList(st, id);
+  assert.equal(logic.packingStaleDays(list, '2026-12-17'), 1);
+  logic.togglePackingItem(st, id, wallet, T0); // 今日、財布だけ
+  assert.equal(logic.packingStaleDays(list, '2026-12-17'), 1); // 鍵が古いまま
+  assert.equal(logic.packingItemStale(list.items[0], '2026-12-17'), true);
+  assert.equal(logic.packingItemStale(list.items[1], '2026-12-17'), false);
+  logic.togglePackingItem(st, id, key, T0 + 2000); // 鍵を今日確認し直す
+  assert.equal(logic.packingStaleDays(list, '2026-12-17'), 0);
 });
 
 test('movePackingItem / deletePackingItem / deletePackingList', () => {
@@ -1936,7 +1968,7 @@ test('repairPacking: 壊れた形を直す。packing が無い旧データには
 
   const bad = { packing: { lists: [
     null,
-    { id: 'p1', name: ' 仕事 ', icon: 5, items: [{ id: 'i1', name: '鍵', checked: 'yes' }, null, { id: 'i1', name: '財布' }, { id: 'i3', name: '' }], checkedAt: 'x' },
+    { id: 'p1', name: ' 仕事 ', icon: 5, items: [{ id: 'i1', name: '鍵', checked: 'yes', checkedAt: 5 }, null, { id: 'i1', name: '財布', checked: true, checkedAt: 'x' }, { id: 'i3', name: '' }], checkedAt: 123 },
     { id: 'p1', name: '同じID', items: 'oops' },
     { id: 'p9', name: '   ' }
   ] } };
@@ -1945,9 +1977,13 @@ test('repairPacking: 壊れた形を直す。packing が無い旧データには
   assert.equal(bad.packing.lists.length, 2);
   assert.equal(a.name, '仕事');
   assert.equal(a.icon, '🎒');
-  assert.equal('checkedAt' in a, false);
+  assert.equal('checkedAt' in a, false); // リスト単位の時刻は持たない
   assert.deepEqual(a.items.map(i => i.name), ['鍵', '財布']);
   assert.equal(a.items[0].checked, false);
+  assert.equal('checkedAt' in a.items[0], false); // チェックが無い項目は時刻を持たない
+  assert.equal('checkedAt' in a.items[1], false); // 壊れた時刻は消す（チェックは残り、画面では古い扱い）
+  assert.equal(a.items[1].checked, true);
+  assert.equal(logic.packingItemStale(a.items[1], '2026-12-17'), true);
   assert.notEqual(a.items[0].id, a.items[1].id); // 重なったIDは振り直す
   assert.notEqual(a.id, b.id);
   assert.deepEqual(b.items, []);

@@ -815,25 +815,29 @@
     .pack-tab.active { border-color: var(--primary); background: var(--primary-light); color: var(--primary); }
     .pack-badge { min-width: 20px; padding: 1px 6px; font-size: 12px; font-weight: 700; line-height: 18px; text-align: center; color: #fff; background: var(--danger); border-radius: 100px; }
     .pack-badge.ok { background: var(--success); }
+    .pack-badge.warn { background: #f59e0b; }
     .pack-status { display: flex; align-items: center; gap: 12px; padding: 14px 16px; margin-bottom: 12px; border-radius: 14px; background: var(--card); box-shadow: 0 1px 4px rgba(0,0,0,0.05); }
     .pack-status-ico { font-size: 30px; line-height: 1; flex: 0 0 auto; }
     .pack-status-main { flex: 1 1 auto; min-width: 0; }
     .pack-status-title { font-size: 17px; font-weight: 800; color: var(--text); }
     .pack-status-sub { font-size: 12px; color: var(--text-2); margin-top: 2px; overflow-wrap: anywhere; }
+    .pack-status-btn { flex: 0 0 auto; padding: 8px 10px; font-size: 12px; font-weight: 700; line-height: 1.3; border: none; border-radius: 8px; background: #f59e0b; color: #fff; cursor: pointer; font-family: inherit; }
+    .pack-status.warn { background: #fef3c7; }
+    .pack-status.warn .pack-status-title { color: #92400e; }
+    .pack-status.warn .pack-status-sub { color: #92400e; }
+    @media (prefers-color-scheme: dark) { .pack-status.warn { background: #3b2a0a; } .pack-status.warn .pack-status-title, .pack-status.warn .pack-status-sub { color: #fcd34d; } }
     .pack-status.ok { background: var(--success); }
     .pack-status.ok .pack-status-title, .pack-status.ok .pack-status-sub { color: #fff; }
     .pack-bar { height: 6px; margin-top: 8px; border-radius: 100px; background: var(--border); overflow: hidden; }
     .pack-bar > i { display: block; height: 100%; background: var(--primary); border-radius: 100px; transition: width .2s; }
-    .pack-stale { display: flex; align-items: center; gap: 10px; padding: 10px 14px; margin-bottom: 12px; border-radius: 12px; font-size: 13px; line-height: 1.5; background: #fef3c7; color: #92400e; }
-    .pack-stale span { flex: 1 1 auto; min-width: 0; }
-    .pack-stale button { flex: 0 0 auto; padding: 7px 12px; font-size: 13px; font-weight: 700; border: none; border-radius: 8px; background: #f59e0b; color: #fff; cursor: pointer; font-family: inherit; }
-    @media (prefers-color-scheme: dark) { .pack-stale { background: #3b2a0a; color: #fcd34d; } }
     .pack-row { display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 6px 12px 6px 6px; margin-bottom: 8px; background: var(--card); border-radius: 14px; box-shadow: 0 1px 4px rgba(0,0,0,0.05); }
     .pack-check { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 12px; min-height: 44px; padding: 4px 6px; background: none; border: none; text-align: left; cursor: pointer; font-family: inherit; color: var(--text); -webkit-tap-highlight-color: transparent; }
     .pack-box { flex: 0 0 auto; width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; border: 2px solid var(--text-3); border-radius: 8px; font-size: 18px; font-weight: 800; color: transparent; transition: all .12s; }
     .pack-row.checked .pack-box { background: var(--success); border-color: var(--success); color: #fff; }
     .pack-name { font-size: 16px; font-weight: 600; overflow-wrap: anywhere; }
     .pack-row.checked .pack-name { color: var(--text-3); text-decoration: line-through; }
+    .pack-row.stale .pack-box { background: #f59e0b; border-color: #f59e0b; }
+    .pack-row.stale .pack-name { color: var(--text-2); text-decoration: none; }
     .pack-tools { flex: 0 0 auto; display: flex; gap: 2px; }
     .pack-tools button { width: 36px; height: 36px; font-size: 16px; border: none; background: none; color: var(--text-2); cursor: pointer; border-radius: 8px; font-family: inherit; }
     .pack-tools button:disabled { opacity: .25; cursor: default; }
@@ -1044,6 +1048,7 @@ const render = {
 const PACK_SEL_KEY = 'lifelog_packing_sel'; // 開いているリスト（表示の好み。記録のデータではなく、エクスポートには含まれない）
 let packEdit = false;     // 編集モード（並べ替え・名前変更・削除）
 let packAddList = false;  // 「リストを足す」欄を開いているか
+let packRenderedDay = ''; // 最後に描画したときの日付（日付が変わったら、警告を出し直す）
 
 function packSelId() {
   const lists = LifeLogLogic.ensurePacking(state).lists;
@@ -1100,17 +1105,23 @@ function renderPacking() {
   const sel = packSelId();
   const list = P.findPackingList(state, sel);
   const prog = P.packingProgress(list);
-  const stale = P.packingStaleDays(list, today());
+  const now = today();
+  packRenderedDay = now;
+  const stale = P.packingStaleDays(list, now);
 
   const tabs = lists.map(l => {
     const pr = P.packingProgress(l);
-    const badge = pr.total === 0 ? '' : pr.done ? '<span class="pack-badge ok">✓</span>' : `<span class="pack-badge">${pr.remaining.length}</span>`;
+    const badge = pr.total === 0 ? '' : P.packingStaleDays(l, now) ? '<span class="pack-badge warn">!</span>' : pr.done ? '<span class="pack-badge ok">✓</span>' : `<span class="pack-badge">${pr.remaining.length}</span>`;
     return `<button class="pack-tab ${l.id === sel ? 'active' : ''}" onclick="packSelect('${l.id}')">${esc(l.icon)} ${esc(l.name)} ${badge}</button>`;
   }).join('') + `<button class="pack-tab ${packAddList ? 'active' : ''}" onclick="packToggleAdd()" aria-label="リストを足す">＋</button>`;
 
   let status;
   if (!prog.total) {
     status = `<div class="pack-status"><div class="pack-status-ico">📝</div><div class="pack-status-main"><div class="pack-status-title">持ち物を入れましょう</div><div class="pack-status-sub">下の欄から、持っていくものを追加します</div></div></div>`;
+  } else if (stale) {
+    // 前の日のチェックが残っている間は「OK」を出さない（昨日のチェックのまま出かけないように）
+    const old = list.items.filter(i => P.packingItemStale(i, now)).length;
+    status = `<div class="pack-status warn"><div class="pack-status-ico">⚠️</div><div class="pack-status-main"><div class="pack-status-title">前のチェックが${old}個残っています</div><div class="pack-status-sub">${prog.remaining.length ? `未チェック：${esc(prog.remaining.slice(0, 3).join('・'))}${prog.remaining.length > 3 ? ` ほか${prog.remaining.length - 3}個。` : '。'}` : ''}黄色の項目をタップすると、今日の確認になります（${stale}日前〜）</div></div><button class="pack-status-btn" onclick="packReset()">全部<br>リセット</button></div>`;
   } else if (prog.done) {
     status = `<div class="pack-status ok"><div class="pack-status-ico">✅</div><div class="pack-status-main"><div class="pack-status-title">持ち物OK！ いってらっしゃい</div><div class="pack-status-sub">${prog.total}個すべて確認しました</div></div></div>`;
   } else {
@@ -1120,10 +1131,9 @@ function renderPacking() {
       <div class="pack-bar"><i style="width:${Math.round(prog.checked / prog.total * 100)}%"></i></div></div></div>`;
   }
 
-  const staleHtml = stale ? `<div class="pack-stale"><span>⚠️ ${stale}日前のチェックが残っています。出発前にもう一度確認するか、リセットしてください。</span><button onclick="packReset()">リセット</button></div>` : '';
 
   const rows = list.items.map((it, i) => `
-    <div class="pack-row ${it.checked ? 'checked' : ''}">
+    <div class="pack-row ${it.checked ? 'checked' : ''} ${P.packingItemStale(it, now) ? 'stale' : ''}">
       ${packEdit
         ? `<div class="pack-check" style="cursor:default"><span class="pack-name">${esc(it.name)}</span></div>
            <div class="pack-tools">
@@ -1132,14 +1142,13 @@ function renderPacking() {
              <button onclick="packRenameItem('${it.id}')" aria-label="名前を変える">✎</button>
              <button class="del" onclick="packDeleteItem('${it.id}')" aria-label="削除">✕</button>
            </div>`
-        : `<button class="pack-check" onclick="packToggle('${it.id}')" aria-pressed="${it.checked}"><span class="pack-box">✓</span><span class="pack-name">${esc(it.name)}</span></button>`}
+        : `<button class="pack-check" onclick="packToggle('${it.id}')" aria-pressed="${it.checked}"><span class="pack-box">${P.packingItemStale(it, now) ? '!' : '✓'}</span><span class="pack-name">${esc(it.name)}</span></button>`}
     </div>`).join('');
 
   el.innerHTML = `
     <div class="pack-tabs">${tabs}</div>
     ${packAddList ? addCard() : ''}
     ${status}
-    ${staleHtml}
     ${rows}
     <div class="pack-add">
       <input class="field-input" id="pack-newitem" maxlength="40" placeholder="持ち物を追加（例：傘、定期券）" onkeydown="if(event.key==='Enter')packAddItem()">
@@ -1154,6 +1163,17 @@ function renderPacking() {
       <button class="btn btn-secondary" style="color:var(--danger)" onclick="packDeleteList()">リストを削除</button>
     </div>` : ''}`;
 }
+
+// 日付をまたいで開いたままの画面（PWAをバックグラウンドに置いて、翌朝そのまま戻ったとき等）で、
+// 前の日のチェックの警告が出ないまま「持ち物OK」が残らないように、日付が変わっていたら描き直す。
+// 日付が変わっていなければ触れない（入力中の文字を消さないため）。チェックの自動リセットはしない。
+function packCheckDay() {
+  if (curView === 'packing' && packRenderedDay && packRenderedDay !== today()) renderPacking();
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') packCheckDay(); });
+window.addEventListener('pageshow', packCheckDay);
+window.addEventListener('focus', packCheckDay);
+setInterval(() => { if (document.visibilityState === 'visible') packCheckDay(); }, 60000); // 開いたまま日付が変わった場合
 
 function packToggle(itemId) {
   if (LifeLogLogic.togglePackingItem(state, packSelId(), itemId, Date.now()) && packPersist()) renderPacking();
