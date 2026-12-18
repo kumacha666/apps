@@ -70,7 +70,7 @@
   // index.html が期待する logic.js の版。logic.js の公開する関数・戻り値の形を変えたら上げる
   // （index.html の LOGIC_VERSION_EXPECTED を同じ値にし、test/api-v<版>.json を足す。test/logic.test.mjs が突き合わせる）。
   // 更新の直後に「新しい index.html ＋ 古い logic.js」になったとき、index.html が気づいて取り直すために使う。
-  const VERSION = 5;
+  const VERSION = 6;
 
   const SEASONS = ['夏', '冬', '通年'];
   const DEFAULT_META = Object.freeze({ g: null, t: '', s: '通年', q: 1, r: false });
@@ -1213,6 +1213,246 @@
     return fixed;
   }
 
+
+  /* ------------------------------------------------------------------
+   * 持ち物リスト（忘れ物を防ぐ、出発前のチェックリスト）
+   *
+   * state.packing = { lists: [ { id, name, icon, items: [ { id, name, checked, checkedAt? } ] } ] }
+   *   ・lists はシーン別のリスト（毎日・仕事・ジム・旅行など）。items は持ち物。
+   *   ・checked はチェック済みか。checkedAt は、その項目を**チェックした時刻**（ms。チェック済みのときだけ持つ）。
+   *     前の日のチェックが残ったまま「全部OK」に見えるのを防ぐため、項目ごとに「いつの確認か」を持つ
+   *     （リスト全体で1つの時刻にすると、別の項目を操作しただけで、ほかの古いチェックまで新しく見えてしまう）。
+   *   ・「今の形に足すだけ」のフィールド（state.packing が無い旧データはそのまま動く）。
+   * ---------------------------------------------------------------- */
+
+  const PACKING_MAX_LISTS = 30;
+  const PACKING_MAX_ITEMS = 200;
+  const PACKING_MAX_NAME = 40;
+
+  // 「よく使うリストから作る」の雛形。
+  const PACKING_PRESETS = [
+    { key: 'daily', name: '毎日', icon: '🎒', items: ['財布', '鍵', 'スマホ', 'イヤホン', 'ハンカチ・ティッシュ', 'マスク'] },
+    { key: 'work',  name: '仕事', icon: '💼', items: ['社員証', 'PC', '充電器', 'モバイルバッテリー', '名刺', '筆記用具'] },
+    { key: 'gym',   name: 'ジム', icon: '🏋️', items: ['ウェア', 'シューズ', 'タオル', '飲み物', '会員証'] },
+    { key: 'trip',  name: '旅行', icon: '🧳', items: ['財布', 'スマホ・充電器', '身分証', '着替え', '洗面用具', '常備薬', '傘'] }
+  ];
+
+  function ensurePacking(state) {
+    if (!state || typeof state !== 'object') return { lists: [] };
+    if (!state.packing || typeof state.packing !== 'object' || Array.isArray(state.packing)) state.packing = { lists: [] };
+    if (!Array.isArray(state.packing.lists)) state.packing.lists = [];
+    return state.packing;
+  }
+
+  function findPackingList(state, listId) {
+    const lists = state && state.packing && Array.isArray(state.packing.lists) ? state.packing.lists : [];
+    return lists.find(l => l && l.id === listId) || null;
+  }
+
+  function cleanPackingName(name) {
+    return String(name == null ? '' : name).replace(/\s+/g, ' ').trim().slice(0, PACKING_MAX_NAME);
+  }
+
+  // 同じ時刻に続けて作っても重ならないIDを作る（lists・items のどちらでも使う）。
+  function newPackingId(prefix, taken, now) {
+    let n = Number.isFinite(now) ? now : Date.now();
+    let id = prefix + n.toString(36);
+    while (taken.has(id)) { n++; id = prefix + n.toString(36); }
+    return id;
+  }
+
+  function packingItemIds(state) {
+    const ids = new Set();
+    ensurePacking(state).lists.forEach(l => (l.items || []).forEach(i => ids.add(i.id)));
+    return ids;
+  }
+
+  // リストを足す。preset（PACKING_PRESETS の key）を渡すと、その持ち物を最初から入れる。
+  // 同じ名前（全角半角・大文字小文字の違いのみを含む）のリストは作らない。
+  function addPackingList(state, name, presetKey, now) {
+    const pk = ensurePacking(state);
+    const preset = presetKey ? PACKING_PRESETS.find(p => p.key === presetKey) : null;
+    const nm = cleanPackingName(name != null && name !== '' ? name : (preset ? preset.name : ''));
+    if (!nm) return { ok: false, reason: 'empty' };
+    if (pk.lists.length >= PACKING_MAX_LISTS) return { ok: false, reason: 'limit' };
+    if (pk.lists.some(l => normalizeName(l.name) === normalizeName(nm))) return { ok: false, reason: 'exists' };
+    const t = Number.isFinite(now) ? now : Date.now();
+    const ids = new Set(pk.lists.map(l => l.id));
+    const id = newPackingId('p', ids, t);
+    const taken = packingItemIds(state);
+    const items = (preset ? preset.items : []).map((n, i) => {
+      const iid = newPackingId('i', taken, t + i);
+      taken.add(iid);
+      return { id: iid, name: n, checked: false };
+    });
+    pk.lists.push({ id, name: nm, icon: preset ? preset.icon : '🎒', items });
+    return { ok: true, id };
+  }
+
+  function renamePackingList(state, listId, name) {
+    const list = findPackingList(state, listId);
+    if (!list) return { ok: false, reason: 'missing' };
+    const nm = cleanPackingName(name);
+    if (!nm) return { ok: false, reason: 'empty' };
+    if (ensurePacking(state).lists.some(l => l !== list && normalizeName(l.name) === normalizeName(nm))) return { ok: false, reason: 'exists' };
+    list.name = nm;
+    return { ok: true };
+  }
+
+  function deletePackingList(state, listId) {
+    const pk = ensurePacking(state);
+    const n = pk.lists.length;
+    pk.lists = pk.lists.filter(l => l.id !== listId);
+    return pk.lists.length !== n;
+  }
+
+  // 持ち物を足す。同じ名前（全角半角・大文字小文字の違いのみを含む）はリスト内で重ねない。
+  function addPackingItem(state, listId, name, now) {
+    const list = findPackingList(state, listId);
+    if (!list) return { ok: false, reason: 'missing' };
+    const nm = cleanPackingName(name);
+    if (!nm) return { ok: false, reason: 'empty' };
+    if (list.items.length >= PACKING_MAX_ITEMS) return { ok: false, reason: 'limit' };
+    if (list.items.some(i => normalizeName(i.name) === normalizeName(nm))) return { ok: false, reason: 'exists' };
+    const id = newPackingId('i', packingItemIds(state), now);
+    list.items.push({ id, name: nm, checked: false });
+    return { ok: true, id };
+  }
+
+  function renamePackingItem(state, listId, itemId, name) {
+    const list = findPackingList(state, listId);
+    const item = list && list.items.find(i => i.id === itemId);
+    if (!item) return { ok: false, reason: 'missing' };
+    const nm = cleanPackingName(name);
+    if (!nm) return { ok: false, reason: 'empty' };
+    if (list.items.some(i => i !== item && normalizeName(i.name) === normalizeName(nm))) return { ok: false, reason: 'exists' };
+    item.name = nm;
+    return { ok: true };
+  }
+
+  function deletePackingItem(state, listId, itemId) {
+    const list = findPackingList(state, listId);
+    if (!list) return false;
+    const n = list.items.length;
+    list.items = list.items.filter(i => i.id !== itemId);
+    return list.items.length !== n;
+  }
+
+  // 持ち物を1つ上／下へ動かす（dir は -1 か 1）。端では何もしない。
+  function movePackingItem(state, listId, itemId, dir) {
+    const list = findPackingList(state, listId);
+    if (!list) return false;
+    const i = list.items.findIndex(x => x.id === itemId);
+    const j = i + (dir < 0 ? -1 : 1);
+    if (i < 0 || j < 0 || j >= list.items.length) return false;
+    const tmp = list.items[i]; list.items[i] = list.items[j]; list.items[j] = tmp;
+    return true;
+  }
+
+  // 端末のローカル日付 'YYYY-MM-DD'（ms から）。
+  function localDay(ms) {
+    const d = new Date(ms);
+    const pad = n => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+  }
+
+  // 前の日までのチェックか。チェック済みで、チェックした日が今日より前（時刻が無い・壊れているときも、安全側で「古い」）。
+  function packingItemStale(item, todayStr) {
+    if (!item || !item.checked) return false;
+    if (!Number.isFinite(item.checkedAt)) return true;
+    return localDay(item.checkedAt) < todayStr;
+  }
+
+  // チェックを付ける／外す。付けた時刻を、その項目の checkedAt に残す（ほかの項目には触れない）。
+  // 前の日のチェックが残っている項目をタップしたときは、外さずに「今日確認した」に更新する
+  // （外してもう一度付ける、という2回の操作を要らなくする。外したいときは「リセット」）。
+  function togglePackingItem(state, listId, itemId, now) {
+    const list = findPackingList(state, listId);
+    const item = list && list.items.find(i => i.id === itemId);
+    if (!item) return false;
+    const t = Number.isFinite(now) ? now : Date.now();
+    if (item.checked && !packingItemStale(item, localDay(t))) {
+      item.checked = false;
+      delete item.checkedAt;
+    } else {
+      item.checked = true;
+      item.checkedAt = t;
+    }
+    return true;
+  }
+
+  // 次の出発に向けて、チェックを全部外す。
+  function resetPackingChecks(state, listId) {
+    const list = findPackingList(state, listId);
+    if (!list) return false;
+    list.items.forEach(i => { i.checked = false; delete i.checkedAt; });
+    return true;
+  }
+
+  // 進み具合。remaining は、まだチェックしていない持ち物の名前（リストの順）。
+  // done は「持ち物があり、全部チェック済み」のとき（空のリストは done にしない）。
+  function packingProgress(list) {
+    const items = list && Array.isArray(list.items) ? list.items : [];
+    const remaining = items.filter(i => !i.checked).map(i => i.name);
+    const checked = items.length - remaining.length;
+    return { total: items.length, checked, remaining, done: items.length > 0 && remaining.length === 0 };
+  }
+
+  // 前の日までのチェックが残っているか。残っていれば、いちばん古いチェックから今日まで何日か（残っていなければ 0）。
+  // 昨日のチェックのまま「全部OK」に見えて、今日の忘れ物につながるのを防ぐための目印。
+  // 項目ごとの checkedAt で判定する（1項目を操作しても、ほかの古いチェックは古いまま）。
+  // todayStr は 'YYYY-MM-DD'（端末の日付）。
+  function packingStaleDays(list, todayStr) {
+    const items = list && Array.isArray(list.items) ? list.items : [];
+    let days = 0;
+    items.forEach(i => {
+      if (!packingItemStale(i, todayStr)) return;
+      const d = Number.isFinite(i.checkedAt)
+        ? Math.max(1, Math.round((new Date(todayStr + 'T00:00:00') - new Date(localDay(i.checkedAt) + 'T00:00:00')) / 86400000))
+        : 1;
+      if (d > days) days = d;
+    });
+    return days;
+  }
+
+  // 読み込み時・取り込み時の修復。壊れた形を直し、直した件数を返す（直したときだけ保存し直す）。
+  function repairPacking(state) {
+    if (!state || typeof state !== 'object' || !('packing' in state)) return 0;
+    let fixed = 0;
+    if (!state.packing || typeof state.packing !== 'object' || Array.isArray(state.packing)) { state.packing = { lists: [] }; return 1; }
+    if (!Array.isArray(state.packing.lists)) { state.packing.lists = []; fixed++; }
+    const listIds = new Set();
+    const itemIds = new Set();
+    const lists = [];
+    state.packing.lists.forEach(l => {
+      if (!l || typeof l !== 'object' || Array.isArray(l)) { fixed++; return; }
+      const name = cleanPackingName(l.name);
+      if (!name) { fixed++; return; }
+      if (name !== l.name) { l.name = name; fixed++; }
+      if (typeof l.id !== 'string' || !l.id || listIds.has(l.id)) { l.id = newPackingId('p', listIds, Date.now()); fixed++; }
+      listIds.add(l.id);
+      if (typeof l.icon !== 'string' || !l.icon) { l.icon = '🎒'; fixed++; }
+      if (!Array.isArray(l.items)) { l.items = []; fixed++; }
+      const items = [];
+      l.items.forEach(it => {
+        if (!it || typeof it !== 'object' || Array.isArray(it)) { fixed++; return; }
+        const nm = cleanPackingName(it.name);
+        if (!nm) { fixed++; return; }
+        if (nm !== it.name) { it.name = nm; fixed++; }
+        if (typeof it.id !== 'string' || !it.id || itemIds.has(it.id)) { it.id = newPackingId('i', itemIds, Date.now()); fixed++; }
+        itemIds.add(it.id);
+        if (typeof it.checked !== 'boolean') { it.checked = false; fixed++; }
+        if ('checkedAt' in it && (!it.checked || !Number.isFinite(it.checkedAt))) { delete it.checkedAt; fixed++; } // チェック済みのときだけ持つ（無い・壊れていれば、画面では古いチェック扱い）
+        items.push(it);
+      });
+      if (items.length !== l.items.length || items.some((it, i) => it !== l.items[i])) l.items = items;
+      if ('checkedAt' in l) { delete l.checkedAt; fixed++; } // 以前の試作でリスト単位に持っていた時刻（今は項目ごと）
+      lists.push(l);
+    });
+    state.packing.lists = lists;
+    return fixed;
+  }
+
   return {
     VERSION,
     // 記録の重複排除
@@ -1235,6 +1475,10 @@
     // ブランドでの絞り込み
     brandMatch, brandOptions,
     // 元に戻す・修復
-    pushSnapshot, popSnapshot, repairMeta
+    pushSnapshot, popSnapshot, repairMeta,
+    // 持ち物リスト
+    PACKING_PRESETS, ensurePacking, findPackingList, addPackingList, renamePackingList, deletePackingList,
+    addPackingItem, renamePackingItem, deletePackingItem, movePackingItem, togglePackingItem, resetPackingChecks,
+    packingProgress, packingItemStale, packingStaleDays, repairPacking
   };
 });
