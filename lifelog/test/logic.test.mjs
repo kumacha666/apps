@@ -1993,3 +1993,17 @@ test('repairPacking: 壊れた形を直す。packing が無い旧データには
   assert.equal(logic.repairPacking(broken), 1);
   assert.deepEqual(broken.packing, { lists: [] });
 });
+
+test('PACKING_PRESETS: 雛形の key・名前は重ならず、持ち物は空でなく、雛形内でも重ならない。お出かけを含む', () => {
+  const P = logic.PACKING_PRESETS;
+  assert.ok(P.some(p => p.key === 'outing' && p.name === 'お出かけ'));
+  assert.equal(new Set(P.map(p => p.key)).size, P.length);
+  assert.equal(new Set(P.map(p => p.name)).size, P.length);
+  P.forEach(p => {
+    assert.ok(p.icon && p.items.length > 0, p.key);
+    assert.equal(new Set(p.items.map(n => n.normalize('NFKC').toLowerCase())).size, p.items.length, p.key);
+  });
+  const st = packState();
+  const r = logic.addPackingList(st, '', 'outing', T0);
+  assert.equal(logic.findPackingList(st, r.id).name, 'お出かけ');
+});

@@ -1148,6 +1148,13 @@ function renderPacking() {
   el.innerHTML = `
     <div class="pack-tabs">${tabs}</div>
     ${packAddList ? addCard() : ''}
+    ${packEdit ? `<div class="card pack-listedit">
+      <div class="field-label">「${esc(list.name)}」リストの操作</div>
+      <div class="pack-actions" style="margin-top:8px">
+        <button class="btn btn-secondary" onclick="packRenameList()">✎ 名前を変える</button>
+        <button class="btn btn-secondary" style="color:var(--danger)" onclick="packDeleteList()">🗑 このリストを削除</button>
+      </div>
+    </div>` : ''}
     ${status}
     ${rows}
     <div class="pack-add">
@@ -1157,11 +1164,7 @@ function renderPacking() {
     <div class="pack-actions">
       <button class="btn btn-secondary" onclick="packReset()" ${prog.checked ? '' : 'disabled'}>🔄 リセット</button>
       <button class="btn btn-secondary" onclick="packToggleEdit()">${packEdit ? '✔ 編集を終わる' : '✎ 編集'}</button>
-    </div>
-    ${packEdit ? `<div class="pack-actions">
-      <button class="btn btn-secondary" onclick="packRenameList()">リスト名を変える</button>
-      <button class="btn btn-secondary" style="color:var(--danger)" onclick="packDeleteList()">リストを削除</button>
-    </div>` : ''}`;
+    </div>`;
 }
 
 // 日付をまたいで開いたままの画面（PWAをバックグラウンドに置いて、翌朝そのまま戻ったとき等）で、
