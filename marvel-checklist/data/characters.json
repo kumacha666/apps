@@ -43,6 +43,9 @@
     { "movieId": "avengers-age-of-ultron", "role": "sub" }, { "movieId": "thor-ragnarok", "role": "main" }, { "movieId": "avengers-infinity-war", "role": "main" },
     { "movieId": "loki-s1", "role": "main" }, { "movieId": "loki-s2", "role": "main" }, { "movieId": "avengers-doomsday", "role": "main" }
   ] },
+  { "id": "mobius", "name": "モービウス", "appearances": [
+    { "movieId": "loki-s1", "role": "main" }, { "movieId": "loki-s2", "role": "main" }, { "movieId": "avengers-doomsday", "role": "sub" }
+  ] },
   { "id": "peter-parker-mcu", "name": "ピーター・パーカー／スパイダーマン（MCU）", "appearances": [
     { "movieId": "captain-america-civil-war", "role": "main" }, { "movieId": "spider-man-homecoming", "role": "main" }, { "movieId": "avengers-infinity-war", "role": "main" },
     { "movieId": "avengers-endgame", "role": "main" }, { "movieId": "spider-man-far-from-home", "role": "main" }, { "movieId": "spider-man-no-way-home", "role": "main" },
@@ -54,7 +57,7 @@
   ] },
   { "id": "wanda-maximoff", "name": "ワンダ・マキシモフ／スカーレット・ウィッチ", "appearances": [
     { "movieId": "avengers-age-of-ultron", "role": "main" }, { "movieId": "captain-america-civil-war", "role": "main" }, { "movieId": "avengers-infinity-war", "role": "main" },
-    { "movieId": "avengers-endgame", "role": "main" }, { "movieId": "wandavision-s1", "role": "main" }, { "movieId": "doctor-strange-multiverse-of-madness", "role": "main" }
+    { "movieId": "avengers-endgame", "role": "main" }, { "movieId": "wandavision-s1", "role": "main" }, { "movieId": "doctor-strange-multiverse-of-madness", "role": "main" }, { "movieId": "avengers-doomsday", "role": "sub" }
   ] },
   { "id": "vision", "name": "ヴィジョン", "appearances": [
     { "movieId": "avengers-age-of-ultron", "role": "main" }, { "movieId": "captain-america-civil-war", "role": "main" }, { "movieId": "avengers-infinity-war", "role": "main" },
@@ -118,11 +121,11 @@
   ] },
   { "id": "stephen-strange", "name": "スティーブン・ストレンジ／ドクター・ストレンジ", "appearances": [
     { "movieId": "doctor-strange", "role": "main" }, { "movieId": "avengers-infinity-war", "role": "main" }, { "movieId": "avengers-endgame", "role": "main" },
-    { "movieId": "spider-man-no-way-home", "role": "main" }, { "movieId": "doctor-strange-multiverse-of-madness", "role": "main" }
+    { "movieId": "spider-man-no-way-home", "role": "main" }, { "movieId": "doctor-strange-multiverse-of-madness", "role": "main" }, { "movieId": "avengers-doomsday", "role": "sub" }
   ] },
   { "id": "wong", "name": "ウォン", "appearances": [
     { "movieId": "doctor-strange", "role": "main" }, { "movieId": "spider-man-no-way-home", "role": "main" }, { "movieId": "doctor-strange-multiverse-of-madness", "role": "main" },
-    { "movieId": "shang-chi", "role": "sub" }, { "movieId": "she-hulk-s1", "role": "sub" }
+    { "movieId": "shang-chi", "role": "sub" }, { "movieId": "she-hulk-s1", "role": "sub" }, { "movieId": "avengers-doomsday", "role": "sub" }
   ] },
   { "id": "kamala-khan", "name": "カマラ・カーン／ミズ・マーベル", "appearances": [
     { "movieId": "ms-marvel-s1", "role": "main" }, { "movieId": "the-marvels", "role": "main" }
