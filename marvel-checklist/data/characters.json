@@ -43,6 +43,9 @@
     { "movieId": "avengers-age-of-ultron", "role": "sub" }, { "movieId": "thor-ragnarok", "role": "main" }, { "movieId": "avengers-infinity-war", "role": "main" },
     { "movieId": "loki-s1", "role": "main" }, { "movieId": "loki-s2", "role": "main" }, { "movieId": "avengers-doomsday", "role": "main" }
   ] },
+  { "id": "mobius", "name": "モービウス", "appearances": [
+    { "movieId": "loki-s1", "role": "main" }, { "movieId": "loki-s2", "role": "main" }, { "movieId": "avengers-doomsday", "role": "sub" }
+  ] },
   { "id": "peter-parker-mcu", "name": "ピーター・パーカー／スパイダーマン（MCU）", "appearances": [
     { "movieId": "captain-america-civil-war", "role": "main" }, { "movieId": "spider-man-homecoming", "role": "main" }, { "movieId": "avengers-infinity-war", "role": "main" },
     { "movieId": "avengers-endgame", "role": "main" }, { "movieId": "spider-man-far-from-home", "role": "main" }, { "movieId": "spider-man-no-way-home", "role": "main" },
